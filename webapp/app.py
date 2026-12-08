@@ -61,7 +61,7 @@ def health():
 
 @app.get("/api/model")
 def model_info():
-    """Model card: architecture, classes, test metrics of the three trained configurations."""
+    """Model card: architecture, classes and test metrics of the deployed model."""
     card = _read_json("model_card.json")
     card["export"] = _read_json("model_source.json")
     return card

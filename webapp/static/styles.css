@@ -332,6 +332,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); min-height: 28p
 .table tbody tr:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .table tr.is-deployed td { background: var(--accent-soft); }
 .table .best { font-weight: 700; }
+#compare-table tbody th { white-space: normal; }
 .badge {
   display: inline-flex; align-items: center; gap: 4px; margin-left: var(--space-2); padding: 2px 8px; border-radius: 999px;
   font-size: 12px; font-weight: 600; background: var(--primary); color: var(--on-primary); vertical-align: 1px;

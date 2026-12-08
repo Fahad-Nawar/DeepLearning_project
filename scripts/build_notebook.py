@@ -53,11 +53,11 @@ def package_code(module, *names):
 
 
 md(r"""
-# Floor-Plan Segmentation with U-Net: Effect of Transfer Learning and Attention Gates
+# Floor-Plan Segmentation with a Pretrained ResNet-34 U-Net
 
 **ARTI 402 Deep Learning: Course Project**<br>
 College of Computer Science and Information Technology, Imam Abdulrahman Bin Faisal University<br>
-**Group:** ___
+**Group:** 2
 
 | # | Name | Student ID |
 |:-:|---|:-:|
@@ -71,20 +71,16 @@ College of Computer Science and Information Technology, Imam Abdulrahman Bin Fai
 ---
 
 *Abstract*—Floor plans are usually shared as images, but many applications need their
-structure: where the walls, doors, windows and rooms are. This project trains a U-Net with a
-ResNet-34 encoder to label every pixel of a floor-plan image as background, room, wall, door or
-window, and converts the result into a vector floor plan. On the CubiCasa5K dataset (5,000
-annotated plans, 6,116 floors), three configurations of the same network are trained under
-identical conditions: a randomly initialized encoder, an ImageNet-pretrained encoder (transfer
-learning), and a pretrained encoder with attention gates on the skip connections. The models are
-evaluated on 503 held-out test floors with pixel IoU, a boundary-tolerant wall F1 score and an
-object-level room F1 score, against targets of 0.80 and 0.75. All three configurations exceed
-both targets (wall F1 ≈ 0.94–0.95, room F1 ≈ 0.79–0.80). The pretrained model scores highest on
-most metrics, but the differences between the configurations are below 0.01 in wall F1 and room
-F1; paired tests over the test floors are reported in Section V-C.
+structure: where the walls, doors, windows and rooms are. This project trains a U-Net whose
+ResNet-34 encoder is pretrained on ImageNet (transfer learning) to label every pixel of a
+floor-plan image as background, room, wall, door or window, and converts the result into a vector
+floor plan. The model is trained on the CubiCasa5K dataset (5,000 annotated plans, 6,116 floors)
+and evaluated on 503 held-out test floors with pixel IoU, a boundary-tolerant wall F1 score and an
+object-level room F1 score, against targets of 0.80 and 0.75. It exceeds both targets (wall
+F1 ≈ 0.95, room F1 ≈ 0.80; Section V-B), and its predictions are turned into walls, doors, windows
+and room polygons with areas (Section V-D).
 
-*Index Terms*—Attention gates, CubiCasa5K, floor-plan analysis, semantic segmentation, transfer
-learning, U-Net.
+*Index Terms*—CubiCasa5K, floor-plan analysis, semantic segmentation, transfer learning, U-Net.
 
 ---
 
@@ -99,13 +95,15 @@ learning, U-Net.
    Drive folder, the notebook restores it in a few minutes. Without it, the first run downloads
    CubiCasa5K (5.5 GB) from Zenodo to the Colab machine, prepares it (about 30 min) and saves
    `cubicasa5k_prepared.zip` to Drive for later sessions.
-4. Run all cells. Training the three models takes about 3.5 hours on a T4 GPU (the training cell
-   prints the time per epoch), so keep the tab open. Checkpoints are saved to Drive after every
-   epoch. If Colab disconnects, reconnect and run all cells again: finished models are skipped and
+4. Run all cells. Training takes about 3.7 minutes per epoch on a T4 GPU, so about 75 minutes for
+   20 epochs (the training cell prints the time per epoch); keep the tab open. Checkpoints are saved to Drive after every epoch. If
+   Colab disconnects, reconnect and run all cells again: a finished model is not trained again and
    an interrupted one resumes where it stopped. When all cells have run, save the notebook
-   (File → Save) so the training logs stay in it.
+   (File → Save) so the outputs stay in it.
 5. The `RUN` name in the configuration cell (Section III-A) names the folders on Drive that hold the
-   models and results of this run. Keep it to continue a run; change it to train again from scratch.
+   model and results of this run. Keep it to continue an interrupted run or to reuse a trained
+   model; a new name trains from scratch. `RUN = ""` reuses the model that the web application
+   runs, with its saved test results.
 
 Set `QUICK = True` in the configuration cell (Section III-A) to check in a few minutes that
 everything runs (a handful of floors, one epoch). The numbers from a quick run mean nothing.
@@ -113,6 +111,14 @@ everything runs (a handful of floors, one epoch). The numbers from a quick run m
 
 md(r"""
 ## I. Introduction
+
+Deep learning is a branch of machine learning in which neural networks with many layers learn
+useful features directly from data instead of relying on hand-written rules. It is the standard
+approach in image recognition, speech recognition, machine translation, medical imaging and many
+other fields. Public platforms such as Kaggle.com make projects of this kind practical, because
+they host datasets and competitions on which models can be trained and compared. The data of this
+project, CubiCasa5K, is published by its authors on Zenodo, and the purpose of the project is to
+develop and train a deep learning model on it that finds the structure of a floor plan.
 
 A floor plan describes the layout of a building, but it is usually shared as a scanned page, a PDF
 or an image. A program that works with the layout, for example to measure room areas, build a 3D
@@ -128,15 +134,14 @@ A common and simpler choice for labelling every pixel is U-Net [3], an encoder�
 whose skip connections carry fine spatial detail to the decoder. This detail matters for thin
 structures such as walls.
 
-This project builds such a segmentation model and asks two questions that match topics of the
-course. Does an encoder pretrained on ImageNet [5] (transfer learning) help compared with training
-from scratch? Do attention gates [6] on the skip connections add anything on top of pretraining? To
-compare fairly, the three configurations share the architecture (U-Net with a ResNet-34 [4]
-encoder), the data, the loss, the schedule and the random seed. Only the encoder initialization and
-the gates change. The code is written in PyTorch [7] and runs on a Google Colab GPU.
+This project builds such a segmentation model: a U-Net whose encoder is a ResNet-34 [4] pretrained
+on ImageNet [5]. Reusing features learned on millions of photographs (transfer learning) lets the
+network start from useful edge and texture detectors instead of random weights, so it needs less
+data and fewer epochs to learn floor plans. The predictions are then converted into a vector
+floor plan. The code is written in PyTorch [6] and runs on a Google Colab GPU.
 
 The notebook follows the structure of the project report. Section II states the goals, Section III
-prepares the data, Section IV describes and trains the models, Section V evaluates them, and
+prepares the data, Section IV describes and trains the model, Section V evaluates it, and
 Section VI concludes.
 """)
 
@@ -150,26 +155,12 @@ md(r"""
 
 1. Prepare CubiCasa5K for segmentation: draw class masks and room-instance masks from its SVG
    annotations (Section III).
-2. Implement a U-Net with a ResNet-34 encoder and optional attention gates in PyTorch, with a loss
-   that handles the class imbalance (Section IV).
-3. Train the three configurations of Table I under identical conditions.
-4. Evaluate them on the held-out test split and check whether their differences are larger than
-   chance (Section V).
-5. Convert the predictions of the best model into walls, doors, windows and room polygons
-   (Section V-F).
-
-**TABLE I.** The three configurations compared
-
-| configuration | encoder initialization | attention gates | course topic |
-|---|---|---|---|
-| `scratch` | random | no | convolutional networks (baseline) |
-| `pretrained` | ImageNet | no | transfer learning |
-| `attention` | ImageNet | yes | attention mechanisms |
-
-**Research questions.**
-
-* **RQ1.** Does ImageNet pretraining improve the segmentation compared with training from scratch?
-* **RQ2.** Do attention gates improve a pretrained U-Net?
+2. Implement a U-Net with an ImageNet-pretrained ResNet-34 encoder in PyTorch, with a loss that
+   handles the class imbalance (Section IV).
+3. Train it on the training split and keep the epoch that scores best on the validation split
+   (Section IV).
+4. Evaluate it on the held-out test split against the performance targets (Section V).
+5. Convert its predictions into walls, doors, windows and room polygons (Section V-D).
 
 **Performance targets.** Set before training: **wall F1 ≥ 0.80** (2-pixel tolerance) and
 **room F1 ≥ 0.75** (rooms matched at IoU ≥ 0.5). Both metrics are defined in Section V-A.
@@ -181,7 +172,7 @@ md(r"""
 ### A. Environment and Configuration
 
 The first cell mounts Google Drive and unpacks the project code; the second sets the experiment
-settings, which are the same for all three configurations.
+settings.
 """)
 code(r"""
 import json, os, shutil, sys, time, zipfile
@@ -217,16 +208,17 @@ print("PyTorch", torch.__version__, "| GPU:", torch.cuda.get_device_name(0) if t
 """)
 
 code(r"""
-QUICK = False   # True: a few houses and one epoch per model, only to check that the notebook runs
+QUICK = False   # True: a few houses and one epoch, only to check that the notebook runs
 
 ENCODER = "resnet34"
-RUN = "final"               # name of this training run: its models and results go to folders with this name.
+MODEL = "pretrained"        # U-Net with an ImageNet-pretrained encoder (Section IV-B)
+RUN = "pretrained_only"     # name of this training run: its model and results go to folders with this name.
                             # A new name trains from scratch; keep the name to continue an interrupted run.
+                            # "" reuses the model that the web application runs (folders "resnet34").
 EPOCHS = 20
 BATCH_SIZE = 8
 CROP = 512                  # training patch size, in pixels of the half-resolution plans
 LIMIT_VAL = 120             # validation floors scored after each epoch (model selection)
-MODELS = ["pretrained", "attention", "scratch"]   # training order (most important first)
 SEED = 42
 WORKERS = 2 if IN_COLAB else 0
 LIMIT_TRAIN = None          # training floors; None = all
@@ -245,13 +237,13 @@ FIGS.mkdir(parents=True, exist_ok=True)
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 AMP = DEVICE == "cuda"
 
-def fully_trained(name):
-    history = RUNS / name / "history.csv"
+def fully_trained():
+    history = RUNS / MODEL / "history.csv"
     return history.exists() and len(pd.read_csv(history)) >= EPOCHS
 
 if DEVICE == "cpu" and not QUICK:
-    if all(fully_trained(m) for m in MODELS):
-        print("No GPU, but all models are already trained: this run uses the saved checkpoints.")
+    if fully_trained():
+        print("No GPU, but the model is already trained: this run uses the saved checkpoint.")
     else:
         print("WARNING: no GPU. Full training on a CPU takes days: use a Colab GPU runtime or set QUICK = True.")
 """)
@@ -263,7 +255,7 @@ CubiCasa5K [2] contains 5,000 floor-plan images of Finnish homes, collected from
 listings and annotated with polygons. The images come in three styles: `colorful`,
 `high_quality` and `high_quality_architectural`. Each house folder holds the plan image
 (`F1_scaled.png`, and `F2_...` for upper floors) and `model.svg`, whose polygons mark spaces
-(rooms), walls, doors, windows, columns and railings. The data is downloaded from Zenodo [8] and is
+(rooms), walls, doors, windows, columns and railings. The data is downloaded from Zenodo [7] and is
 licensed for non-commercial use only (CC BY-NC-SA 4.0).
 
 ### C. From SVG Annotations to Label Masks
@@ -334,7 +326,7 @@ print(len(index), "floors")
 md(r"""
 ### D. Dataset Statistics
 
-**TABLE II.** Size of each split (floors, annotated objects, median image size in pixels)
+**TABLE I.** Size of each split (floors, annotated objects, median image size in pixels)
 """)
 
 code(r"""
@@ -347,7 +339,7 @@ display(overview)
 """)
 
 md(r"""
-**TABLE III.** Floors of each image style in each split
+**TABLE II.** Floors of each image style in each split
 """)
 
 code(r"""
@@ -417,7 +409,7 @@ md(r"""
 **Fig. 2.** Share of training pixels per class (left, log scale) and the resulting loss weights
 (right).
 
-**TABLE IV.** Pixel share and loss weight of each class
+**TABLE III.** Pixel share and loss weight of each class
 """)
 
 code(r"""
@@ -464,18 +456,14 @@ md(r"""
 
 ### A. Architecture
 
-**U-Net with a ResNet encoder.** The encoder is a torchvision ResNet-34 [4] that extracts features
-at 1/2, 1/4, 1/8, 1/16 and 1/32 of the input resolution. The decoder [3] upsamples step by step
-and concatenates the encoder feature map of the same resolution (skip connection), then a 1×1
-convolution gives 5 class scores per pixel.
+**U-Net with a pretrained ResNet encoder.** The encoder is a torchvision ResNet-34 [4], initialized
+with its ImageNet [5] weights, that extracts features at 1/2, 1/4, 1/8, 1/16 and 1/32 of the input
+resolution. The decoder [3] upsamples step by step and concatenates the encoder feature map of the
+same resolution (skip connection), then a 1×1 convolution gives 5 class scores per pixel. The skip
+connections carry the fine detail that thin walls, doors and windows need.
 
-**Attention gates** [6]. Before a skip feature map $x$ is concatenated, the coarser decoder signal
-$g$ computes a per-pixel weight
-
-$$\alpha = \sigma\big(\psi^\top \,\mathrm{ReLU}(W_g\, g + W_x\, x)\big) \in [0, 1],$$
-
-and the skip connection passes $\alpha \cdot x$. The gate can suppress irrelevant detail such as
-text, furniture symbols and dimension lines.
+The project's model code also has an optional gate on each skip connection (`AttentionGate`). It is
+switched off in this project (`attention=False`), so the skip feature maps pass unchanged.
 """)
 
 code("""
@@ -489,28 +477,26 @@ import torchvision
 code(package_code("models", "ResNetUNet"))
 
 md(r"""
-### B. The Three Configurations
+### B. Model Setting
 
-The configurations differ only in how the encoder starts (random or ImageNet weights) and in the
-attention gates (Table I).
+`build_model` builds the network from a named setting. This project uses `pretrained`: ImageNet
+weights in the encoder and no gates on the skip connections (`MODEL` in Section III-A).
 """)
 
 code(package_code("models", "CONFIGS", "build_model"))
 
 md(r"""
-**TABLE V.** Number of parameters of each configuration (millions)
+**TABLE IV.** Number of parameters of the model (millions)
 """)
 
 code(r"""
-rows = []
-for name, cfg in CONFIGS.items():
-    m = ResNetUNet(encoder=ENCODER, pretrained=False, attention=cfg["attention"])
-    enc = sum(p.numel() for p in m.encoder_parameters())
-    total = sum(p.numel() for p in m.parameters())
-    rows.append({"model": name, "encoder init": "ImageNet" if cfg["pretrained"] else "random",
-                 "attention gates": cfg["attention"], "encoder params (M)": enc / 1e6,
-                 "decoder params (M)": (total - enc) / 1e6, "total params (M)": total / 1e6})
-display(pd.DataFrame(rows).set_index("model").round(2))
+cfg = CONFIGS[MODEL]
+m = ResNetUNet(encoder=ENCODER, pretrained=False, attention=cfg["attention"])   # weights not needed to count
+enc = sum(p.numel() for p in m.encoder_parameters())
+total = sum(p.numel() for p in m.parameters())
+display(pd.DataFrame([{"model": MODEL, "encoder": ENCODER, "encoder init": "ImageNet" if cfg["pretrained"] else "random",
+                       "encoder params (M)": enc / 1e6, "decoder params (M)": (total - enc) / 1e6,
+                       "total params (M)": total / 1e6}]).set_index("model").round(2))
 with torch.no_grad():
     x = torch.randn(1, 3, CROP, CROP)
     print("input", tuple(x.shape), "-> output", tuple(m.eval()(x).shape))
@@ -520,7 +506,7 @@ md(r"""
 ### C. Loss Function
 
 Walls, doors and windows are thin and rare (Fig. 2), so the loss is weighted cross-entropy plus
-soft Dice [9] over the four foreground classes:
+soft Dice [8] over the four foreground classes:
 
 $$\mathcal{L} = \mathrm{CE}_w(\hat y, y) + \frac{1}{4}\sum_{c=1}^{4}\left(1 - \frac{2\sum \hat y_c y_c + 1}{\sum \hat y_c + \sum y_c + 1}\right)$$
 """)
@@ -553,9 +539,9 @@ from floorplan_seg.metrics import FloorPlanEvaluator
 md(r"""
 ### F. Training Procedure
 
-AdamW [10] with weight decay 10⁻⁴; the learning rate is 3·10⁻⁴ for the decoder and 10⁻⁴ for a
-pretrained encoder (a randomly initialized encoder uses 3·10⁻⁴ too), with linear warm-up and then
-cosine decay to 0. Mixed precision (float16 autocast with gradient scaling) runs on the GPU. After
+AdamW [9] with weight decay 10⁻⁴; the learning rate is 3·10⁻⁴ for the new decoder and a lower
+10⁻⁴ for the pretrained encoder, so that its ImageNet features are adjusted rather than
+overwritten, with linear warm-up and then cosine decay to 0. Mixed precision (float16 autocast with gradient scaling) runs on the GPU. After
 every epoch the loop validates, appends a row to `history.csv`, saves `best.pt` when the score
 improves, and saves `last.pt` with the optimizer, scheduler and scaler state, so a run that Colab
 interrupts resumes where it stopped.
@@ -574,61 +560,57 @@ code(package_code("train", "train"))
 code(package_code("train", "load_model"))
 
 md(r"""
-### G. Training the Three Configurations
+### G. Training the Model
 
-Each configuration is trained with the same seed, data, crops, loss and schedule for 20 epochs.
-Checkpoints go to `RUNS/<configuration>/` (`best.pt`, `last.pt`, `history.csv`, `config.json`).
-Re-running the next cell skips finished runs and resumes interrupted ones.
+The model is trained for `EPOCHS` epochs (Section III-A). Checkpoints go to `RUNS/pretrained/` (`best.pt`, `last.pt`,
+`history.csv`, `config.json`). If the model in that folder has already been trained for all
+epochs, the next cell only says so, and the rest of the notebook uses the saved checkpoint and
+training history; an interrupted run resumes where it stopped.
 """)
 
 code(r"""
-if DEVICE == "cpu" and not QUICK and not all(fully_trained(m) for m in MODELS):
-    raise RuntimeError("No GPU: training would take days. Choose Runtime > Change runtime type > T4 GPU, "
-                       "then run all cells again (nothing trained so far is lost).")
-
-for name in MODELS:
-    print(f"\n===== {name} =====")
+if fully_trained():
+    print(f"{MODEL}: already trained for {EPOCHS} epoch{'s' if EPOCHS != 1 else ''} in {RUNS / MODEL}; "
+          "the saved checkpoint is used")
+else:
+    if DEVICE == "cpu" and not QUICK:
+        raise RuntimeError("No GPU: training would take days. Choose Runtime > Change runtime type > T4 GPU, "
+                           "then run all cells again (nothing trained so far is lost).")
     t0 = time.time()
-    train(DATA, RUNS / name, model_name=name, encoder=ENCODER, epochs=EPOCHS, batch_size=BATCH_SIZE,
+    train(DATA, RUNS / MODEL, model_name=MODEL, encoder=ENCODER, epochs=EPOCHS, batch_size=BATCH_SIZE,
           crop=CROP, limit_train=LIMIT_TRAIN, limit_val=LIMIT_VAL, seed=SEED, workers=WORKERS, device=DEVICE,
           log_every=0 if QUICK else 200)
-    print(f"{name}: {(time.time() - t0) / 60:.1f} min in this session")
+    print(f"{MODEL}: {(time.time() - t0) / 60:.1f} min in this session")
 """)
 
 code(r"""
+h = pd.read_csv(RUNS / MODEL / "history.csv")
+best = h.loc[h["val_score"].idxmax()]
 fig, axes = plt.subplots(1, 4, figsize=(19, 3.8))
 panels = [("train_loss", "training loss"), ("val_miou", "val mIoU"),
           ("val_wall_f1", "val wall F1 (target 0.80)"), ("val_room_f1", "val room F1 (target 0.75)")]
-summary = []
-for name in MODELS:
-    f = RUNS / name / "history.csv"
-    if not f.exists():
-        continue
-    h = pd.read_csv(f)
-    for ax, (col, title) in zip(axes, panels):
-        ax.plot(h["epoch"], h[col], marker="o", ms=3, label=name)
-        ax.set_title(title); ax.set_xlabel("epoch")
-    best = h.loc[h["val_score"].idxmax()]
-    summary.append({"model": name, "epochs": len(h), "best epoch (val)": int(best["epoch"]),
-                    "best val score": best["val_score"], "final train loss": h["train_loss"].iloc[-1],
-                    "training time (min)": (h["train_s"] + h["val_s"]).sum() / 60,
-                    "median s per epoch": h["train_s"].median()})
+for ax, (col, title) in zip(axes, panels):
+    ax.plot(h["epoch"], h[col], marker="o", ms=3, c="#B86E00")
+    ax.axvline(best["epoch"], ls=":", c="gray", lw=1)
+    ax.set_title(title); ax.set_xlabel("epoch")
 axes[2].axhline(0.80, ls="--", c="gray", lw=1)
 axes[3].axhline(0.75, ls="--", c="gray", lw=1)
-axes[0].legend()
 plt.tight_layout(); fig.savefig(FIGS / "training_curves.png", dpi=150); plt.show()
 """)
 
 md(r"""
-**Fig. 4.** Training loss and validation scores after every epoch. Dashed lines: the targets.
+**Fig. 4.** Training loss and validation scores after every epoch. Dashed lines: the targets;
+dotted line: the epoch kept (best validation score).
 
-**TABLE VI.** Training summary (val score = mean of validation wall F1 and room F1)
+**TABLE V.** Training summary (val score = mean of validation wall F1 and room F1)
 """)
 
 code(r"""
-if summary:
-    display(pd.DataFrame(summary).set_index("model").round(3))
-    print("Seconds per epoch depend on the GPU Colab gave each session: compare them only within one session.")
+display(pd.DataFrame([{"model": MODEL, "epochs": len(h), "best epoch (val)": int(best["epoch"]),
+                       "best val score": best["val_score"], "val wall F1": best["val_wall_f1"],
+                       "val room F1": best["val_room_f1"], "final train loss": h["train_loss"].iloc[-1],
+                       "training time (min)": (h["train_s"] + h["val_s"]).sum() / 60,
+                       "median s per epoch": h["train_s"].median()}]).set_index("model").round(3))
 """)
 md(r"""
 ## V. Evaluation and Analysis
@@ -655,114 +637,77 @@ n_test = int((index["split"] == "test").sum())
 if TEST_LIMIT:
     n_test = min(n_test, TEST_LIMIT)
 
-results, per_image = {}, {}
-for name in MODELS:
-    ckpt = RUNS / name / "best.pt"
-    if not ckpt.exists():
-        print(f"{name}: not trained yet")
-        continue
-    out = RESULTS / name
-    out.mkdir(parents=True, exist_ok=True)
-    mfile, pfile = out / "metrics.json", out / "per_image.csv"
-    # Saved results are reused only if they are newer than the checkpoint and cover every test floor.
-    if (mfile.exists() and pfile.exists() and mfile.stat().st_mtime > ckpt.stat().st_mtime
-            and json.loads(mfile.read_text()).get("n_images") == n_test):
-        results[name], per_image[name] = json.loads(mfile.read_text()), pd.read_csv(pfile)
-        print(f"{name}: loaded saved test results")
-        continue
+ckpt = RUNS / MODEL / "best.pt"
+out = RESULTS / MODEL
+out.mkdir(parents=True, exist_ok=True)
+mfile, pfile = out / "metrics.json", out / "per_image.csv"
+model, ck = load_model(ckpt, DEVICE)
+# Saved results are reused only if they are newer than the checkpoint and cover every test floor.
+if (mfile.exists() and pfile.exists() and mfile.stat().st_mtime > ckpt.stat().st_mtime
+        and json.loads(mfile.read_text()).get("n_images") == n_test):
+    s, per_image = json.loads(mfile.read_text()), pd.read_csv(pfile)
+    print(f"{MODEL}: loaded the saved test results ({s['n_images']} test floors)")
+else:
     t0 = time.time()
-    model, ck = load_model(ckpt, DEVICE)
     s, ev, _ = evaluate(model, DATA, "test", DEVICE, limit=TEST_LIMIT, amp=AMP)
     s["best_epoch"] = ck["epoch"]
     mfile.write_text(json.dumps(s, indent=2))
-    pd.DataFrame(ev.per_image).to_csv(pfile, index=False)
-    results[name], per_image[name] = s, pd.DataFrame(ev.per_image)
-    print(f"{name}: {s['n_images']} test floors in {time.time() - t0:.0f} s")
+    per_image = pd.DataFrame(ev.per_image)
+    per_image.to_csv(pfile, index=False)
+    print(f"{MODEL}: {s['n_images']} test floors in {time.time() - t0:.0f} s")
 """)
 
 md(r"""
-**TABLE VII.** Results on the test split (scores pooled over all test floors)
+**TABLE VI.** Results on the test split (scores pooled over all test floors)
 """)
 
 code(r"""
-rows = []
-for name, s in results.items():
-    rows.append({"model": name, "best epoch": s["best_epoch"], "mIoU": s["miou"],
-                 **{f"IoU {c}": s["iou"][c] for c in ["room", "wall", "door", "window"]},
-                 "wall F1": s["wall_f1"], "room F1": s["room_f1"],
-                 "door F1": s["door_f1"], "window F1": s["window_f1"],
-                 "wall target met": s["wall_f1"] >= 0.80, "room target met": s["room_f1"] >= 0.75})
-table = pd.DataFrame(rows).set_index("model")
-table.to_csv(RESULTS / "comparison.csv")
+table = pd.DataFrame([{"model": MODEL, "best epoch": s["best_epoch"], "mIoU": s["miou"],
+                       **{f"IoU {c}": s["iou"][c] for c in ["room", "wall", "door", "window"]},
+                       "wall F1": s["wall_f1"], "room F1": s["room_f1"],
+                       "door F1": s["door_f1"], "window F1": s["window_f1"]}]).set_index("model")
+table.to_csv(RESULTS / "test_results.csv")
 display(table.round(3))
+for metric, key, target in [("wall F1", "wall_f1", 0.80), ("room F1", "room_f1", 0.75)]:
+    print(f"{metric} {s[key]:.3f} (target {target:.2f}): {'met' if s[key] >= target else 'NOT met'}")
 
-metrics = ["mIoU", "wall F1", "room F1", "door F1", "window F1"]
-fig, ax = plt.subplots(figsize=(11, 4))
-width = 0.8 / max(1, len(table))
-for i, name in enumerate(table.index):
-    ax.bar(np.arange(len(metrics)) + i * width, table.loc[name, metrics].astype(float), width, label=name)
-ax.set_xticks(np.arange(len(metrics)) + width * (len(table) - 1) / 2, metrics)
-ax.axhline(0.80, ls="--", c="gray", lw=1); ax.axhline(0.75, ls=":", c="gray", lw=1)
-ax.set_ylim(0, 1); ax.legend(); ax.set_title("Test split")
-plt.tight_layout(); fig.savefig(FIGS / "test_comparison.png", dpi=150); plt.show()
+classes = ["room", "wall", "door", "window"]
+iou = [s["iou"][c] for c in classes]
+f1 = [s[f"{c}_f1"] for c in classes]
+x = np.arange(len(classes))
+fig, ax = plt.subplots(figsize=(9, 4))
+bars = [ax.bar(x - 0.2, iou, 0.38, color="#E8C48A", label="pixel IoU"),
+        ax.bar(x + 0.2, f1, 0.38, color="#B86E00", label="F1 (wall: 2-px tolerance; others: objects)")]
+for b in bars:
+    ax.bar_label(b, fmt="%.2f", fontsize=8, padding=2)
+for c, target in [("wall", 0.80), ("room", 0.75)]:   # target of each scored class, over its F1 bar
+    i = classes.index(c)
+    ax.hlines(target, i + 0.01, i + 0.39, colors="black", linestyles="--", lw=1.2)
+    ax.annotate(f"target {target:.2f}", (i + 0.2, target), xytext=(0, -11), textcoords="offset points",
+                ha="center", fontsize=7)
+ax.set_xticks(x, classes); ax.set_ylim(0, 1.22); ax.set_yticks(np.arange(0, 1.01, 0.2)); ax.set_ylabel("score")
+ax.legend(loc="upper center", ncol=2, fontsize=8, frameon=False); ax.set_title(f"Test split ({s['n_images']} floors), mIoU {s['miou']:.3f}")
+plt.tight_layout(); fig.savefig(FIGS / "test_scores.png", dpi=150); plt.show()
 """)
 
 md(r"""
-**Fig. 5.** Test scores of the three configurations. Dashed line: wall F1 target (0.80); dotted
-line: room F1 target (0.75).
+**Fig. 5.** Test scores of each class. Dashed lines: the wall F1 target (0.80) and the room F1
+target (0.75).
 
-### C. Statistical Comparison
-
-Table VII pools all floors. Below, every test floor is scored on its own, and two configurations
-are compared floor by floor: the mean difference with a 95% bootstrap confidence interval, and the
-Wilcoxon signed-rank test. A difference whose interval contains 0 may be noise from this single
-training run.
-
-**TABLE VIII.** Paired comparison of the configurations over the test floors
-""")
-
-code(r"""
-from itertools import combinations
-try:
-    from scipy.stats import wilcoxon
-except ImportError:
-    wilcoxon = None
-
-rng = np.random.default_rng(SEED)
-rows = []
-for a, b in combinations(per_image, 2):
-    m = per_image[a].merge(per_image[b], on="sample", suffixes=("_a", "_b"))
-    for metric in ["wall_f1", "room_f1"]:
-        d = (m[f"{metric}_a"] - m[f"{metric}_b"]).to_numpy()
-        boot = rng.choice(d, size=(2000, len(d))).mean(axis=1)
-        lo, hi = np.percentile(boot, [2.5, 97.5])
-        p = wilcoxon(d).pvalue if wilcoxon is not None and np.any(d != 0) else float("nan")
-        rows.append({"comparison": f"{a} - {b}", "metric": metric, "floors": len(d), "mean difference": d.mean(),
-                     "95% CI low": lo, "95% CI high": hi, "Wilcoxon p": p})
-paired = pd.DataFrame(rows)
-paired.to_csv(RESULTS / "paired_tests.csv", index=False)
-display(paired.round(4))
-""")
-
-md(r"""
-### D. Qualitative Results
+### C. Qualitative Results
 
 Columns: plan, ground truth, prediction, and the vector layout built from the prediction
-(Section V-F). The best configuration is the one with the highest mean of test wall F1 and room F1.
+(Section V-D). Floors are ranked by the sum of their wall F1 and room F1.
 """)
 
 code(r"""
 from floorplan_seg.vectorize import draw_vector, vectorize
 
-best_name = max(results, key=lambda n: selection_score(results[n]))
-best_model, _ = load_model(RUNS / best_name / "best.pt", DEVICE)
-print("best configuration on the test split:", best_name)
-
 def predict(model, image):
     return predict_mask(model, image, device=DEVICE, amp=AMP)
 
-def show_predictions(samples, name, model, title, save=None):
-    scores = per_image[name].set_index("sample")
+def show_predictions(samples, model, title, save=None):
+    scores = per_image.set_index("sample")
     fig, axes = plt.subplots(len(samples), 4, figsize=(19, 4.8 * len(samples)), squeeze=False)
     for row, s in zip(axes, samples):
         image, gt, _ = load_sample(DATA, "test", s)
@@ -780,80 +725,20 @@ def show_predictions(samples, name, model, title, save=None):
         fig.savefig(FIGS / save, dpi=120)
     plt.show()
 
-ranked = per_image[best_name].assign(score=lambda d: d.wall_f1 + d.room_f1).sort_values("score")
+ranked = per_image.assign(score=lambda d: d.wall_f1 + d.room_f1).sort_values("score")
 mid = len(ranked) // 2
-show_predictions(ranked["sample"].iloc[max(0, mid - 1): mid + 2].tolist(), best_name, best_model,
-                 f"{best_name}: typical test floors", save="typical_predictions.png")
-show_predictions(ranked["sample"].iloc[:2].tolist(), best_name, best_model,
-                 f"{best_name}: hardest test floors", save="hardest_predictions.png")
+show_predictions(ranked["sample"].iloc[max(0, mid - 1): mid + 2].tolist(), model,
+                 "typical test floors", save="typical_predictions.png")
+show_predictions(ranked["sample"].iloc[:2].tolist(), model,
+                 "hardest test floors", save="hardest_predictions.png")
 """)
 
 md(r"""
-**Fig. 6.** Typical test floors: the three floors around the median score of the best
-configuration.
+**Fig. 6.** Typical test floors: the three floors around the median score.
 
-**Fig. 7.** The two hardest test floors for the best configuration.
-""")
+**Fig. 7.** The two hardest test floors.
 
-code(r"""
-sample = ranked["sample"].iloc[mid]
-image, gt, _ = load_sample(DATA, "test", sample)
-fig, axes = plt.subplots(1, 2 + len(results), figsize=(5 * (2 + len(results)), 5.5))
-axes[0].imshow(image); axes[0].set_title(sample, fontsize=9)
-axes[1].imshow(colorize(gt)); axes[1].set_title("ground truth")
-for a, name in zip(axes[2:], results):
-    model, _ = load_model(RUNS / name / "best.pt", DEVICE)
-    r = per_image[name].set_index("sample").loc[sample]
-    a.imshow(colorize(predict(model, image)))
-    a.set_title(f"{name}: wall F1 {r.wall_f1:.2f}, room F1 {r.room_f1:.2f}", fontsize=9)
-for a in axes:
-    a.axis("off")
-plt.tight_layout(); fig.savefig(FIGS / "configurations_side_by_side.png", dpi=120); plt.show()
-""")
-
-md(r"""
-**Fig. 8.** The same test floor predicted by each configuration.
-
-### E. Attention Maps
-
-The cell below records the gate weights $\alpha$ (0 = blocked, 1 = passed) of the attention model
-on a central crop of the floor in Fig. 8.
-""")
-
-code(r"""
-if "attention" in results:
-    att_model, _ = load_model(RUNS / "attention" / "best.pt", DEVICE)
-    h, w = image.shape[:2]
-    ch, cw = min(768, h) // 32 * 32, min(768, w) // 32 * 32
-    y0, x0 = (h - ch) // 2, (w - cw) // 2
-    crop = image[y0:y0 + ch, x0:x0 + cw]
-    maps = {}
-    hooks = [getattr(att_model, f"dec{k}").gate.psi.register_forward_hook(
-                 lambda mod, inp, out, k=k: maps.__setitem__(k, out[0, 0].float().cpu().numpy()))
-             for k in (4, 3, 2, 1)]
-    with torch.no_grad():
-        att_model(normalize(crop)[None].to(DEVICE))
-    for hk in hooks:
-        hk.remove()
-    fig, axes = plt.subplots(1, 5, figsize=(24, 5))
-    axes[0].imshow(crop); axes[0].set_title("input crop")
-    for a, k in zip(axes[1:], (4, 3, 2, 1)):
-        a.imshow(crop)
-        im = a.imshow(cv2.resize(maps[k], (cw, ch), interpolation=cv2.INTER_LINEAR), cmap="jet", alpha=0.5, vmin=0, vmax=1)
-        a.set_title(f"gate on the 1/{2 ** k}-resolution skip")
-    for a in axes:
-        a.axis("off")
-    fig.colorbar(im, ax=axes, fraction=0.012)
-    fig.savefig(FIGS / "attention_maps.png", dpi=120, bbox_inches="tight"); plt.show()
-else:
-    print("the attention configuration has not been trained")
-""")
-
-md(r"""
-**Fig. 9.** Attention-gate weights on the four skip connections, from the coarsest (1/16) to the
-finest (1/2) resolution.
-
-### F. From Pixels to a Vector Floor Plan
+### D. From Pixels to a Vector Floor Plan
 
 Most uses of a floor plan need geometry, not pixels. `floorplan_seg/vectorize.py` converts a
 predicted mask into:
@@ -870,20 +755,25 @@ Plans rarely state their scale in a machine-readable way, so the code proposes m
 from the median detected door width (0.9 m assumed). The user should confirm or correct this
 value.
 
-**TABLE IX.** Elements found in the floor of Fig. 8, from the prediction and from the ground truth
+The example is the median test floor (the middle row of Fig. 6).
+
+**TABLE VII.** Elements found in the example floor, from the prediction and from the ground truth
 """)
 
 code(r"""
 from floorplan_seg.vectorize import apply_scale, estimate_scale_from_doors
 
-pred = predict(best_model, image)
+sample = ranked["sample"].iloc[mid]
+image, gt, _ = load_sample(DATA, "test", sample)
+print("example floor:", sample)
+pred = predict(model, image)
 vec_pred, vec_gt = vectorize(pred), vectorize(gt)
 display(pd.DataFrame({k: {"from prediction": len(vec_pred[k]), "from ground-truth mask": len(vec_gt[k])}
                       for k in ["walls", "doors", "windows", "rooms"]}))
 """)
 
 md(r"""
-**TABLE X.** Largest rooms of the predicted layout, with the suggested scale
+**TABLE VIII.** Largest rooms of the predicted layout, with the suggested scale
 """)
 
 code(r"""
@@ -912,7 +802,7 @@ plt.tight_layout(); fig.savefig(FIGS / "vector_layout.png", dpi=120); plt.show()
 """)
 
 md(r"""
-**Fig. 10.** A test plan (left) and the vector layout built from its prediction (right): walls,
+**Fig. 8.** The example floor (left) and the vector layout built from its prediction (right): walls,
 doors in red, windows in blue, and room polygons.
 
 The layout is saved as JSON. The first item of each list:
@@ -925,23 +815,23 @@ print(json.dumps(excerpt, indent=1))
 """)
 
 md(r"""
-### G. Error Analysis by Plan Type
+### E. Error Analysis by Plan Type
 
-Scores per image style and per plan size show where the best model is weakest. These are means of
-per-floor scores, not the pooled scores of Table VII.
+Scores per image style and per plan size show where the model is weakest. These are means of
+per-floor scores, not the pooled scores of Table VI.
 
-**TABLE XI.** Mean per-floor scores of the best configuration by image style
+**TABLE IX.** Mean per-floor scores by image style
 """)
 
 code(r"""
-pi = per_image[best_name].merge(index[["sample", "category", "n_rooms", "floor"]], on="sample")
+pi = per_image.merge(index[["sample", "category", "n_rooms", "floor"]], on="sample")
 display(pi.groupby("category").agg(floors=("sample", "size"), wall_f1=("wall_f1", "mean"),
                                    room_f1=("room_f1", "mean"), door_f1=("door_f1", "mean"),
                                    window_f1=("window_f1", "mean")).round(3))
 """)
 
 md(r"""
-**TABLE XII.** Mean per-floor scores of the best configuration by number of annotated rooms
+**TABLE X.** Mean per-floor scores by number of annotated rooms
 """)
 
 code(r"""
@@ -951,29 +841,28 @@ display(pi.groupby("annotated rooms", observed=True).agg(floors=("sample", "size
 """)
 
 md(r"""
-### H. Discussion
+### F. Discussion
 
 *To be written by the group in its own words from the results above. Questions to answer:*
 
-1. **Transfer learning (RQ1).** Did ImageNet initialization help compared with training from
-   scratch? For which classes, and by how much? Did it change how fast the validation scores rose
-   (Fig. 4)?
-2. **Attention (RQ2).** Did the attention gates add anything on top of pretraining? Is the
-   difference larger than the bootstrap interval (Table VIII)? What do the attention maps (Fig. 9)
-   highlight or suppress?
+1. **Training.** How fast did the validation scores rise, and when did they level off (Fig. 4)?
+   Is there a sign of overfitting? How does the pretrained encoder help a model trained on about
+   5,000 floors?
+2. **Targets.** Does the model reach wall F1 ≥ 0.80 and room F1 ≥ 0.75 (Table VI)? Which target
+   is closer to failing?
 3. **Hardest classes.** Which class is hardest and why (size, class imbalance, confusion between
    doors and windows, annotation style)?
-4. **Targets.** Do all configurations reach wall F1 ≥ 0.80 and room F1 ≥ 0.75? Which target is
-   closer to failing?
-5. **Failure cases.** What do the hardest floors (Fig. 7, Tables XI and XII) have in common?
+4. **Failure cases.** What do the hardest floors (Fig. 7, Tables IX and X) have in common?
+5. **Vector layout.** How close are the counts of walls, doors, windows and rooms to the ground
+   truth (Table VII)?
 """)
 md(r"""
 ## VI. Conclusion and Future Work
 
 ### A. Conclusion
 
-*To be written by the group in its own words: answer RQ1 and RQ2 with the numbers of Tables VII
-and VIII, and state whether the performance targets were met.*
+*To be written by the group in its own words: summarize what the model achieves with the numbers
+of Tables V and VI, and state whether the performance targets were met.*
 
 ### B. Limitations
 
@@ -982,19 +871,18 @@ and VIII, and state whether the performance targets were met.*
   hold for CubiCasa5K only. A few annotated plans of the target kind are needed to test that.
 * **Scale.** The data has no metric scale. The door-width rule only proposes a scale, and an error
   in scale grows quadratically in room areas, so the user must confirm it.
-* **One run per configuration.** Each configuration was trained once with one seed; small
-  differences may not hold for another seed.
+* **One training run.** The model was trained once with one seed; another seed may give slightly
+  different scores.
 * **Basement floors.** 50 floors drawn as `Floorplan Basement-1` share the page and the floor
-  number of Floor-1, so they are left out. Before this was fixed, the training run saw 42 Floor-1
-  crops twice; the effect on 5,122 training floors is negligible.
+  number of Floor-1, so they are left out.
 
 ### C. Future Work
 
-* Train each configuration with several seeds to measure run-to-run variation.
+* Train with several seeds to measure run-to-run variation.
 * Annotate a small set of local plans to measure the domain shift and fine-tune on them.
 * Train longer or at full resolution, which may help thin walls and small doors and windows.
 * Predict room types as a second task, as in [2].
-* Link the floors of multi-floor houses (Table III) for building-level analysis.
+* Link the floors of multi-floor houses (Table II) for building-level analysis.
 
 ### D. Ethics and Data License
 
@@ -1022,7 +910,7 @@ if UPLOAD and IN_COLAB:
         img = cv2.cvtColor(cv2.imdecode(np.frombuffer(raw_bytes, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
         f = 1200 / max(img.shape[:2])
         img = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC)
-        mask = predict(best_model, img)
+        mask = predict(model, img)
         v = vectorize(mask)
         if not v["walls"] and not v["rooms"]:
             print(f"{fname}: the plan could not be interpreted (no walls or rooms found)")
@@ -1060,19 +948,16 @@ Lecture Notes in Computer Science, vol. 9351. Cham, Switzerland: Springer, 2015,
 hierarchical image database," in *Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)*,
 2009, pp. 248–255.
 
-[6] O. Oktay *et al.*, "Attention U-Net: Learning where to look for the pancreas," in *Proc. Medical
-Imaging with Deep Learning (MIDL)*, 2018. [Online]. Available: https://arxiv.org/abs/1804.03999
-
-[7] A. Paszke *et al.*, "PyTorch: An imperative style, high-performance deep learning library," in
+[6] A. Paszke *et al.*, "PyTorch: An imperative style, high-performance deep learning library," in
 *Advances in Neural Information Processing Systems (NeurIPS)*, vol. 32, 2019, pp. 8024–8035.
 
-[8] A. Kalervo, J. Ylioinas, M. Häikiö, A. Karhu, and J. Kannala, "CubiCasa5K dataset," Zenodo,
+[7] A. Kalervo, J. Ylioinas, M. Häikiö, A. Karhu, and J. Kannala, "CubiCasa5K dataset," Zenodo,
 2019. [Online]. Available: https://doi.org/10.5281/zenodo.2613548
 
-[9] F. Milletari, N. Navab, and S.-A. Ahmadi, "V-Net: Fully convolutional neural networks for
+[8] F. Milletari, N. Navab, and S.-A. Ahmadi, "V-Net: Fully convolutional neural networks for
 volumetric medical image segmentation," in *Proc. Int. Conf. 3D Vision (3DV)*, 2016, pp. 565–571.
 
-[10] I. Loshchilov and F. Hutter, "Decoupled weight decay regularization," in *Proc. Int. Conf.
+[9] I. Loshchilov and F. Hutter, "Decoupled weight decay regularization," in *Proc. Int. Conf.
 Learning Representations (ICLR)*, 2019.
 """)
 

@@ -525,14 +525,16 @@
       ].join("");
 
       const cols = [["miou", "mIoU"], ["wall_f1", "Wall F1"], ["room_f1", "Room F1"], ["door_f1", "Door F1"], ["window_f1", "Window F1"]];
+      const several = m.test_results.length > 1;
       const best = Object.fromEntries(cols.map(([k]) => [k, Math.max(...m.test_results.map((r) => r[k]))]));
-      $("#compare-table").innerHTML = `<caption class="visually-hidden">Test metrics of the three configurations</caption>
-        <thead><tr><th scope="col">Configuration</th>${cols.map(([, l]) => `<th scope="col" class="num">${l}</th>`).join("")}<th scope="col" class="num">Best epoch</th></tr></thead>
+      $("#compare-table").innerHTML = `<caption class="visually-hidden">Test metrics of the model${several ? "s" : ""}</caption>
+        <thead><tr><th scope="col">Model</th>${cols.map(([, l]) => `<th scope="col" class="num">${l}</th>`).join("")}<th scope="col" class="num">Best epoch</th></tr></thead>
         <tbody>${m.test_results.map((r) => `<tr class="${r.deployed ? "is-deployed" : ""}">
           <th scope="row">${esc(r.label)}${r.deployed ? '<span class="badge">In this app</span>' : ""}</th>
-          ${cols.map(([k]) => `<td class="num ${r[k] === best[k] ? "best" : ""}">${nf(r[k], 3)}</td>`).join("")}
+          ${cols.map(([k]) => `<td class="num ${several && r[k] === best[k] ? "best" : ""}">${nf(r[k], 3)}</td>`).join("")}
           <td class="num">${r.best_epoch}</td></tr>`).join("")}</tbody>`;
-      $("#metric-notes").textContent = "Bold marks the best value in each column. " +
+      $("#metric-notes").textContent = (several ? "Bold marks the best value in each column. " : "") +
+        (m.test_floors ? `${m.test_floors} test floors, never seen in training. ` : "") +
         Object.entries(m.metric_notes).map(([k, v]) => `${(cols.find(([c]) => c === k) || [k, k])[1]}: ${v}`).join(" · ") + ".";
 
       $("#pipeline").innerHTML = m.pipeline.map((s) => `<li>${esc(s)}</li>`).join("");

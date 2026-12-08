@@ -19,16 +19,11 @@
     "window_f1": "per-window F1, matched at IoU >= 0.3",
     "miou": "mean IoU over the 5 classes"
   },
+  "test_floors": 503,
   "test_results": [
     {"model": "pretrained", "label": "ImageNet-pretrained", "deployed": true, "best_epoch": 19,
-     "miou": 0.7994, "iou": {"room": 0.9350, "wall": 0.7682, "door": 0.6320, "window": 0.7454},
-     "wall_f1": 0.9509, "room_f1": 0.7980, "door_f1": 0.8849, "window_f1": 0.8473},
-    {"model": "attention", "label": "Pretrained + attention gates", "deployed": false, "best_epoch": 17,
-     "miou": 0.7925, "iou": {"room": 0.9311, "wall": 0.7636, "door": 0.6197, "window": 0.7374},
-     "wall_f1": 0.9487, "room_f1": 0.7921, "door_f1": 0.8860, "window_f1": 0.8398},
-    {"model": "scratch", "label": "From scratch (baseline)", "deployed": false, "best_epoch": 20,
-     "miou": 0.7900, "iou": {"room": 0.9337, "wall": 0.7547, "door": 0.6131, "window": 0.7357},
-     "wall_f1": 0.9435, "room_f1": 0.7942, "door_f1": 0.8656, "window_f1": 0.8332}
+     "miou": 0.799, "iou": {"room": 0.935, "wall": 0.766, "door": 0.629, "window": 0.749},
+     "wall_f1": 0.950, "room_f1": 0.804, "door_f1": 0.884, "window_f1": 0.863}
   ],
   "pipeline": [
     "Resize the plan so its long side matches the working resolution",

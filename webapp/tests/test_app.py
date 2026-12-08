@@ -18,7 +18,8 @@ SAMPLE = WEBAPP / "static" / "samples" / "plan-1.webp"
 def test_health_and_model_card():
     assert client.get("/api/health").json()["model_file"] is True
     card = client.get("/api/model").json()
-    assert {r["model"] for r in card["test_results"]} == {"pretrained", "attention", "scratch"}
+    deployed = [r for r in card["test_results"] if r["deployed"]]
+    assert len(deployed) == 1 and deployed[0]["model"] == "pretrained"
     assert card["export"]["placeholder"] is False
 
 
