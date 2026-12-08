@@ -585,7 +585,6 @@
   el.dlJson.addEventListener("click", downloadJson);
   el.dlImage.addEventListener("click", downloadImage);
 
-  $("#curl-example").textContent = `curl -F "file=@plan.png" -F "long_side=1200" ${location.origin}/api/analyze`;
   buildSamples();
   checkHealth();
   loadModelCard();

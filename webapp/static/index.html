@@ -23,7 +23,6 @@
       <nav class="topnav" aria-label="Sections">
         <a href="#analyze">Analyze</a>
         <a href="#model">Model</a>
-        <a href="#api">API</a>
       </nav>
       <span class="status" id="status" role="status" data-state="loading">
         <span class="status__dot" aria-hidden="true"></span><span id="status-text">Checking model…</span>
@@ -216,22 +215,6 @@
           <ul class="classes" id="classes"></ul>
           <p class="help" id="export-note"></p>
         </div>
-      </div>
-    </section>
-
-    <!-- ============ API ============ -->
-    <section id="api" class="container api" aria-labelledby="api-title">
-      <div class="section-head">
-        <h2 id="api-title">API</h2>
-        <p class="muted">The same Python backend can be called from any program. <a href="/docs">Open the interactive API docs</a>.</p>
-      </div>
-      <div class="panel card">
-        <ul class="endpoints">
-          <li><span class="method method--post">POST</span><code>/api/analyze</code><span>Form fields: <code>file</code> (image), <code>long_side</code>, <code>door_width_m</code>, <code>m_per_px</code>. Returns the class mask (base64 PNG), walls, doors, windows, rooms and the suggested scale.</span></li>
-          <li><span class="method">GET</span><code>/api/model</code><span>Model card with the test metrics shown above.</span></li>
-          <li><span class="method">GET</span><code>/api/health</code><span>Checks that the server and the model file are available.</span></li>
-        </ul>
-        <pre class="code"><code id="curl-example">curl -F "file=@plan.png" -F "long_side=1200" https://YOUR-APP.vercel.app/api/analyze</code></pre>
       </div>
     </section>
   </main>
