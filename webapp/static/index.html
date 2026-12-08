@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FloorPlan Segmentation · U-Net floor-plan analysis</title>
+  <meta name="description" content="Upload a floor-plan image: a ResNet-34 U-Net finds walls, doors, windows and rooms and turns them into a measurable vector layout.">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a class="brand" href="#top" aria-label="FloorPlan Segmentation, back to top">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M8 8h16v16H8zM8 16h7M19 8v8M15 16v8"/></svg>
+        <span class="brand__name"><strong>FloorPlan</strong> Segmentation</span>
+      </a>
+      <nav class="topnav" aria-label="Sections">
+        <a href="#analyze">Analyze</a>
+        <a href="#model">Model</a>
+        <a href="#api">API</a>
+      </nav>
+      <span class="status" id="status" role="status" data-state="loading">
+        <span class="status__dot" aria-hidden="true"></span><span id="status-text">Checking model…</span>
+      </span>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero container" id="top">
+      <p class="eyebrow">ARTI 402 · Deep Learning project</p>
+      <h1>Turn a floor-plan image into walls, doors, windows and rooms</h1>
+      <p class="lead">A ResNet-34 U-Net trained on CubiCasa5K labels every pixel of the plan. The prediction is then
+        converted into vector geometry you can measure and export.</p>
+    </section>
+
+    <!-- ============ Analyze ============ -->
+    <section id="analyze" class="container analyze" aria-labelledby="analyze-title">
+      <h2 id="analyze-title" class="visually-hidden">Analyze a floor plan</h2>
+
+      <form class="panel controls" id="form" novalidate>
+        <fieldset class="step">
+          <legend><span class="step__num" aria-hidden="true">1</span>Floor plan</legend>
+          <label class="dropzone" id="dropzone" for="file">
+            <input type="file" id="file" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+            <svg class="icon icon--lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+            <span class="dropzone__title">Drop an image here or <span class="link">browse</span></span>
+            <span class="dropzone__hint">PNG, JPG or WebP · up to 8 MB</span>
+          </label>
+          <p class="file-name" id="file-name" hidden></p>
+          <p class="label-sm" id="samples-label">Or try a plan from the test set</p>
+          <div class="samples" id="samples" role="group" aria-labelledby="samples-label"></div>
+        </fieldset>
+
+        <fieldset class="step">
+          <legend><span class="step__num" aria-hidden="true">2</span>Settings</legend>
+          <div class="field">
+            <div class="field__row">
+              <label for="long-side">Working resolution</label>
+              <output id="long-side-out" for="long-side" class="mono">1200 px</output>
+            </div>
+            <input type="range" id="long-side" min="256" max="2048" step="1" value="1200" aria-describedby="long-side-help">
+            <p class="help" id="long-side-help">The plan's long side is resized to this. Raise it if walls come out broken; lower it if they merge.</p>
+          </div>
+          <div class="field">
+            <label for="door-width">Typical door width (m)</label>
+            <input type="number" id="door-width" min="0.5" max="1.5" step="0.05" value="0.9" inputmode="decimal" aria-describedby="door-help">
+            <p class="help" id="door-help">Only used to suggest a scale from the detected doors.</p>
+          </div>
+        </fieldset>
+
+        <button class="btn btn--primary btn--block" id="run" type="submit" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+          <span id="run-label">Analyze plan</span>
+        </button>
+      </form>
+
+      <div class="panel viewer">
+        <div class="viewer__toolbar">
+          <fieldset class="segmented" id="view-switch">
+            <legend class="visually-hidden">View</legend>
+            <input type="radio" name="view" id="v-original" value="original"><label for="v-original">Original</label>
+            <input type="radio" name="view" id="v-segmentation" value="segmentation" checked><label for="v-segmentation">Segmentation</label>
+            <input type="radio" name="view" id="v-vector" value="vector"><label for="v-vector">Vector layout</label>
+            <input type="radio" name="view" id="v-mask" value="mask"><label for="v-mask">Mask</label>
+          </fieldset>
+          <div class="downloads">
+            <button class="btn btn--ghost" id="dl-image" type="button" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              Image
+            </button>
+            <button class="btn btn--ghost" id="dl-json" type="button" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              Layout JSON
+            </button>
+          </div>
+        </div>
+
+        <div class="viewer__layers">
+          <fieldset class="layers" id="layers">
+            <legend class="label-sm">Layers</legend>
+            <label class="chip"><input type="checkbox" value="1" checked><span class="swatch" style="--c:#FFE08C"></span>Room</label>
+            <label class="chip"><input type="checkbox" value="2" checked><span class="swatch" style="--c:#282828"></span>Wall</label>
+            <label class="chip"><input type="checkbox" value="3" checked><span class="swatch" style="--c:#DC3232"></span>Door</label>
+            <label class="chip"><input type="checkbox" value="4" checked><span class="swatch" style="--c:#2882E6"></span>Window</label>
+          </fieldset>
+          <div class="opacity">
+            <label for="opacity" class="label-sm">Overlay</label>
+            <input type="range" id="opacity" min="10" max="100" value="60">
+            <output for="opacity" id="opacity-out" class="mono">60%</output>
+          </div>
+        </div>
+
+        <div class="stage" id="stage">
+          <div class="empty" id="empty">
+            <svg viewBox="0 0 120 90" aria-hidden="true" class="empty__art"><rect x="6" y="6" width="108" height="78" rx="3"/><path d="M6 46h40M60 6v40M46 46v38M78 46h36M78 46v18"/><rect class="d" x="24" y="44" width="12" height="4"/><rect class="w" x="84" y="4" width="18" height="4"/></svg>
+            <p class="empty__title">No plan yet</p>
+            <p class="empty__text">Upload a floor plan or pick one of the test plans. The model returns every wall, door, window and room.</p>
+          </div>
+          <div class="canvas-wrap" id="canvas-wrap" hidden>
+            <img id="plan-img" alt="Uploaded floor plan">
+            <canvas id="mask-canvas" aria-hidden="true"></canvas>
+            <svg id="vector-svg" role="img" aria-label="Vector layout of the floor plan"></svg>
+          </div>
+          <div class="loading" id="loading" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="loading-text">Running the U-Net…</span>
+          </div>
+          <div class="alert" id="error" role="alert" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Results ============ -->
+    <section id="results" class="container results" aria-labelledby="results-title" hidden>
+      <div class="section-head">
+        <h2 id="results-title">Results</h2>
+        <p class="muted" id="results-sub"></p>
+      </div>
+
+      <div class="stats" id="stats"></div>
+
+      <div class="results__grid">
+        <div class="panel card">
+          <h3 class="card__title">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
+            Scale
+          </h3>
+          <p class="scale-state" id="scale-state" aria-live="polite"></p>
+          <div class="suggest" id="suggest" hidden>
+            <p id="suggest-text"></p>
+            <button class="btn btn--accent" type="button" id="use-suggest">Use suggestion</button>
+          </div>
+          <div class="field">
+            <label for="m-per-px">Metres per image pixel</label>
+            <div class="inline">
+              <input type="number" id="m-per-px" min="0" step="0.0001" inputmode="decimal" placeholder="e.g. 0.0200" aria-describedby="mpp-help">
+              <button class="btn btn--secondary" type="button" id="apply-scale">Apply</button>
+              <button class="btn btn--ghost" type="button" id="clear-scale">Clear</button>
+            </div>
+            <p class="help" id="mpp-help">Measure a known length on the plan (for example a 10 m wall), divide metres by pixels, and enter it here.</p>
+          </div>
+        </div>
+
+        <div class="panel card">
+          <h3 class="card__title">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+            Pixel coverage
+          </h3>
+          <div class="coverage-bar" id="coverage-bar" role="img"></div>
+          <ul class="coverage-legend" id="coverage-legend"></ul>
+          <p class="help" id="timing"></p>
+        </div>
+      </div>
+
+      <div class="panel details">
+        <div class="details__head">
+          <h3 class="card__title">Detected elements</h3>
+          <fieldset class="segmented segmented--sm" id="detail-switch">
+            <legend class="visually-hidden">Element type</legend>
+            <input type="radio" name="detail" id="d-rooms" value="rooms" checked><label for="d-rooms">Rooms <span class="count" id="c-rooms"></span></label>
+            <input type="radio" name="detail" id="d-walls" value="walls"><label for="d-walls">Walls <span class="count" id="c-walls"></span></label>
+            <input type="radio" name="detail" id="d-doors" value="doors"><label for="d-doors">Doors <span class="count" id="c-doors"></span></label>
+            <input type="radio" name="detail" id="d-windows" value="windows"><label for="d-windows">Windows <span class="count" id="c-windows"></span></label>
+          </fieldset>
+        </div>
+        <p class="help">Point at a row, or focus it with the keyboard, to highlight that element on the plan.</p>
+        <div class="table-wrap">
+          <table class="table" id="detail-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Model ============ -->
+    <section id="model" class="container model" aria-labelledby="model-title">
+      <div class="section-head">
+        <h2 id="model-title">The model</h2>
+        <p class="muted" id="model-sub">Loading model card…</p>
+      </div>
+      <div class="targets" id="targets"></div>
+      <div class="model__grid">
+        <div class="panel card">
+          <h3 class="card__title">Test-set comparison of the three trained networks</h3>
+          <div class="table-wrap table-wrap--flat"><table class="table" id="compare-table"></table></div>
+          <p class="help" id="metric-notes"></p>
+        </div>
+        <div class="panel card">
+          <h3 class="card__title">How a plan is processed</h3>
+          <ol class="pipeline" id="pipeline"></ol>
+          <h3 class="card__title card__title--spaced">Classes</h3>
+          <ul class="classes" id="classes"></ul>
+          <p class="help" id="export-note"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ API ============ -->
+    <section id="api" class="container api" aria-labelledby="api-title">
+      <div class="section-head">
+        <h2 id="api-title">API</h2>
+        <p class="muted">The same Python backend can be called from any program. <a href="/docs">Open the interactive API docs</a>.</p>
+      </div>
+      <div class="panel card">
+        <ul class="endpoints">
+          <li><span class="method method--post">POST</span><code>/api/analyze</code><span>Form fields: <code>file</code> (image), <code>long_side</code>, <code>door_width_m</code>, <code>m_per_px</code>. Returns the class mask (base64 PNG), walls, doors, windows, rooms and the suggested scale.</span></li>
+          <li><span class="method">GET</span><code>/api/model</code><span>Model card with the test metrics shown above.</span></li>
+          <li><span class="method">GET</span><code>/api/health</code><span>Checks that the server and the model file are available.</span></li>
+        </ul>
+        <pre class="code"><code id="curl-example">curl -F "file=@plan.png" -F "long_side=1200" https://YOUR-APP.vercel.app/api/analyze</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p>FloorPlan Segmentation · ARTI 402 Deep Learning project · ResNet-34 U-Net on CubiCasa5K</p>
+      <p class="muted">Model predictions can be wrong; check measurements before using them.</p>
+    </div>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

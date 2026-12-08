@@ -1,0 +1,13 @@
+torch>=2.3
+torchvision>=0.18
+numpy
+opencv-python
+lxml
+pandas
+matplotlib
+scipy
+# tests and rebuilding the notebook
+pytest
+nbformat
+# optional: PDF plans in scripts/predict.py
+pymupdf

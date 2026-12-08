@@ -1,0 +1,8 @@
+{
+  "source": "best.pt",
+  "configuration": "pretrained",
+  "encoder": "resnet34",
+  "epoch": 19,
+  "placeholder": false,
+  "onnx_vs_pytorch_pixel_agreement": 0.99999
+}

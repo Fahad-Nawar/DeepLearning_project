@@ -1,0 +1,22 @@
+# Data, archives and checkpoints: too large for GitHub (the web app uses webapp/model/floorplan_unet.onnx)
+data/
+*.zip
+runs/
+results/
+predictions/
+*.pt
+*.pth
+# Google Drive downloads of the UI handoff folder
+FloorPlan_UI_Handoff*/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Vercel and local tools
+.vercel/
+.claude/

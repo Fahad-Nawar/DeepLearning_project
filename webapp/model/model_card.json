@@ -1,0 +1,41 @@
+{
+  "name": "ResNet-34 U-Net (ImageNet-pretrained encoder)",
+  "deployed_configuration": "pretrained",
+  "task": "Semantic segmentation of raster floor plans into 5 classes, then conversion to a vector layout",
+  "dataset": "CubiCasa5K floor plans, split into train / validation / test",
+  "input": "RGB floor-plan image, any size (padded to a multiple of 32, tiled above 1280 px)",
+  "classes": [
+    {"id": 0, "name": "background", "color": "#FFFFFF"},
+    {"id": 1, "name": "room", "color": "#FFE08C"},
+    {"id": 2, "name": "wall", "color": "#282828"},
+    {"id": 3, "name": "door", "color": "#DC3232"},
+    {"id": 4, "name": "window", "color": "#2882E6"}
+  ],
+  "targets": {"wall_f1": 0.80, "room_f1": 0.75},
+  "metric_notes": {
+    "wall_f1": "pixel F1 with a 2-pixel tolerance",
+    "room_f1": "per-room F1, rooms matched at IoU >= 0.5",
+    "door_f1": "per-door F1, matched at IoU >= 0.3",
+    "window_f1": "per-window F1, matched at IoU >= 0.3",
+    "miou": "mean IoU over the 5 classes"
+  },
+  "test_results": [
+    {"model": "pretrained", "label": "ImageNet-pretrained", "deployed": true, "best_epoch": 19,
+     "miou": 0.7994, "iou": {"room": 0.9350, "wall": 0.7682, "door": 0.6320, "window": 0.7454},
+     "wall_f1": 0.9509, "room_f1": 0.7980, "door_f1": 0.8849, "window_f1": 0.8473},
+    {"model": "attention", "label": "Pretrained + attention gates", "deployed": false, "best_epoch": 17,
+     "miou": 0.7925, "iou": {"room": 0.9311, "wall": 0.7636, "door": 0.6197, "window": 0.7374},
+     "wall_f1": 0.9487, "room_f1": 0.7921, "door_f1": 0.8860, "window_f1": 0.8398},
+    {"model": "scratch", "label": "From scratch (baseline)", "deployed": false, "best_epoch": 20,
+     "miou": 0.7900, "iou": {"room": 0.9337, "wall": 0.7547, "door": 0.6131, "window": 0.7357},
+     "wall_f1": 0.9435, "room_f1": 0.7942, "door_f1": 0.8656, "window_f1": 0.8332}
+  ],
+  "pipeline": [
+    "Resize the plan so its long side matches the working resolution",
+    "Segment every pixel into background, room, wall, door or window",
+    "Extract wall segments (horizontal, vertical, diagonal) with length and thickness",
+    "Fit doors and windows as rotated rectangles with their width",
+    "Trace each room as a polygon and measure its area",
+    "Suggest a scale from the median door width, then convert pixels to metres"
+  ]
+}

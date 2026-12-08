@@ -1,0 +1,7 @@
+# Runtime packages for the web app (installed by Vercel). No PyTorch: the model runs on ONNX Runtime.
+fastapi==0.165.2
+python-multipart==0.0.34
+numpy==2.4.6
+opencv-python-headless==5.1.0.95
+onnxruntime==1.32.0
+uvicorn==0.56.0
